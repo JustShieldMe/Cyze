@@ -18,7 +18,7 @@
 use ff::{FromUniformBytes, PrimeField};
 use pasta_curves::pallas;
 use sha2::{Digest, Sha512};
-use zcash_address::unified::{Address, Encoding, Fvk, Receiver, Ufvk};
+use zcash_address::unified::{Address, Encoding, Fvk, Receiver, Revision, Ufvk, Uitem};
 use zcash_protocol::consensus::NetworkType;
 
 use crate::error::CoreError;
@@ -86,10 +86,11 @@ pub fn derive_orchard_keys(
 ) -> Result<OrchardKeys, CoreError> {
     let fvk = full_viewing_key(ak, seed)?;
     let receiver = fvk.address_at(0u32, orchard::keys::Scope::External).to_raw_address_bytes();
-    let address = Address::try_from_items(vec![Receiver::Orchard(receiver)])
+    // Keep the existing ZIP 316 encoding for group addresses and viewing keys.
+    let address = Address::try_from_items(Revision::R0, vec![Uitem::Data(Receiver::Orchard(receiver))])
         .map_err(|e| CoreError::Crypto(format!("unified address: {e:?}")))?
         .encode(&network);
-    let ufvk = Ufvk::try_from_items(vec![Fvk::Orchard(fvk.to_bytes())])
+    let ufvk = Ufvk::try_from_items(Revision::R0, vec![Uitem::Data(Fvk::Orchard(fvk.to_bytes()))])
         .map_err(|e| CoreError::Crypto(format!("ufvk: {e:?}")))?
         .encode(&network);
     Ok(OrchardKeys { address, ufvk })
@@ -117,7 +118,7 @@ pub fn derive_orchard_address_at(
 ) -> Result<String, CoreError> {
     let fvk = full_viewing_key(&parse_ak(ak_hex)?, seed)?;
     let receiver = fvk.address_at(index, orchard::keys::Scope::External).to_raw_address_bytes();
-    Ok(Address::try_from_items(vec![Receiver::Orchard(receiver)])
+    Ok(Address::try_from_items(Revision::R0, vec![Uitem::Data(Receiver::Orchard(receiver))])
         .map_err(|e| CoreError::Crypto(format!("unified address: {e:?}")))?
         .encode(&network))
 }

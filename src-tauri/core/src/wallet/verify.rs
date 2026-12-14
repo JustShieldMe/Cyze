@@ -36,7 +36,7 @@ use orchard::note_encryption::{IronwoodDomain, OrchardDomain};
 use pczt::roles::redactor::Redactor;
 use pczt::roles::verifier::{OrchardError, TransparentError, Verifier};
 use serde::{Deserialize, Serialize};
-use zcash_address::unified::{self, Container, Encoding};
+use zcash_address::unified::{self, Container, Encoding, Revision, Uitem};
 use zcash_note_encryption::try_output_recovery_with_ovk;
 use zcash_protocol::consensus::NetworkType;
 
@@ -206,7 +206,7 @@ enum Pool {
 
 /// An Orchard-only unified address for `raw` (43-byte Orchard receiver).
 fn orchard_ua(raw: [u8; 43], net: NetworkType) -> Result<String, String> {
-    unified::Address::try_from_items(vec![unified::Receiver::Orchard(raw)])
+    unified::Address::try_from_items(Revision::R0, vec![Uitem::Data(unified::Receiver::Orchard(raw))])
         .map(|ua| ua.encode(&net))
         .map_err(|e| format!("unified address: {e:?}"))
 }
@@ -408,7 +408,7 @@ pub fn verify_signing_request(
 /// coordinator's recipient with a verified payment.
 fn canonical_recipient(address: &str, net: NetworkType) -> Option<String> {
     let address = address.trim();
-    if let Ok((_, ua)) = unified::Address::decode(address) {
+    if let Ok((_, _, ua)) = unified::Address::decode(address) {
         return ua.items().into_iter().find_map(|r| match r {
             unified::Receiver::Orchard(raw) => orchard_ua(raw, net).ok(),
             _ => None,
@@ -432,7 +432,7 @@ pub fn address_forms(network: WalletNetwork, address: &str) -> Result<Vec<String
 }
 
 fn is_group_address(address: &str, fvk: &FullViewingKey) -> bool {
-    let Ok((_, ua)) = unified::Address::decode(address.trim()) else {
+    let Ok((_, _, ua)) = unified::Address::decode(address.trim()) else {
         return false;
     };
     ua.items().into_iter().any(|r| match r {
@@ -658,6 +658,17 @@ mod tests {
 
     /// [`draft_to`], making every payment in `pays` (recipient, amount, memo).
     fn draft_many(pool: Pool, fvk: &FullViewingKey, pays: &[(orchard::Address, u64, &str)], change_to: orchard::Address) -> Draft {
+        draft_many_at(DEVNET, 999, pool, fvk, pays, change_to)
+    }
+
+    fn draft_many_at(
+        network: WalletNetwork,
+        tip: u32,
+        pool: Pool,
+        fvk: &FullViewingKey,
+        pays: &[(orchard::Address, u64, &str)],
+        change_to: orchard::Address,
+    ) -> Draft {
         let note = received_note(pool, fvk);
         let (anchor, path): (orchard::Anchor, orchard::tree::MerklePath) = {
             let leaf = MerkleHashOrchard::from_cmx(&note.commitment().into());
@@ -676,8 +687,8 @@ mod tests {
         let (ext_ovk, int_ovk) = (Some(fvk.to_ovk(Scope::External)), Some(fvk.to_ovk(Scope::Internal)));
         let builder_with_change = |change: u64| {
             let mut builder = Builder::new(
-                RegtestUpgrade::Nu6_3.local_network(),
-                1_000.into(),
+                network.params(),
+                (tip + 1).into(),
                 BuildConfig::Standard {
                     sapling_anchor: None,
                     orchard_anchor,
@@ -715,6 +726,58 @@ mod tests {
             alpha_hex: spends[0].alpha_hex.clone(),
             fee,
         }
+    }
+
+    #[test]
+    fn frost_signs_an_ordinary_v6_send_at_nu8() {
+        use std::collections::BTreeMap;
+
+        use frost_core::{keys::KeyPackage, round1::commit, SigningPackage};
+        use frost_rerandomized::{aggregate, sign, RandomizedParams, Randomizer};
+        use rand::rngs::OsRng;
+        use reddsa::frost::redpallas::keys::{generate_with_dealer, IdentifierList};
+
+        let (shares, group) = generate_with_dealer(3, 2, IdentifierList::Default, OsRng).unwrap();
+        let ak = hex::encode(group.verifying_key().serialize().unwrap());
+        let fvk = group_fvk(&ak, None).unwrap();
+        let network = WalletNetwork::Main;
+        let draft = draft_many_at(
+            network,
+            3_684_999,
+            Pool::Ironwood,
+            &fvk,
+            &[(payee(), 100_000, "")],
+            fvk.address_at(0u32, Scope::Internal),
+        );
+        let request = pczt_for_signers(&draft.pczt_hex).unwrap();
+        let pczt = pczt::Pczt::parse(&B64.decode(&request).unwrap()).unwrap();
+        assert_eq!(*pczt.global().tx_version(), 6);
+        assert_eq!(*pczt.global().consensus_branch_id(), 0x42e1_3092);
+        verify_signing_request(network, &ak, None, &request, &draft.sighash_hex, Some(&draft.alpha_hex)).unwrap();
+
+        // Two members sign the sighash that the signer recovered from the request.
+        let mut commitments = BTreeMap::new();
+        let mut signers = Vec::new();
+        for (id, share) in shares.into_iter().take(2) {
+            let key = KeyPackage::try_from(share).unwrap();
+            let (nonces, commitment) = commit(key.signing_share(), &mut OsRng);
+            commitments.insert(id, commitment);
+            signers.push((id, key, nonces));
+        }
+        let package = SigningPackage::new(commitments, &hex::decode(&draft.sighash_hex).unwrap());
+        let alpha = Randomizer::deserialize(&hex::decode(&draft.alpha_hex).unwrap()).unwrap();
+        let params = RandomizedParams::from_randomizer(group.verifying_key(), alpha);
+        let signatures = signers.iter().map(|(id, key, nonces)| {
+            (*id, sign(&package, nonces, key, alpha).unwrap())
+        }).collect();
+        let signature = aggregate(&package, &signatures, &group, &params).unwrap();
+        let full = pczt::Pczt::parse(&hex::decode(&draft.pczt_hex).unwrap()).unwrap();
+        let spend = super::super::spends_to_sign(full).unwrap().pop().unwrap();
+        super::super::apply_signatures(
+            &draft.pczt_hex,
+            &draft.sighash_hex,
+            vec![(spend.pool, spend.index, hex::encode(signature.serialize().unwrap()))],
+        ).unwrap();
     }
 
     fn claims(d: &Draft, recipient: String, amount: u64, memo: Option<&str>) -> SigningContext {
@@ -828,10 +891,12 @@ mod tests {
     fn a_payee_address_is_recognised_in_the_form_a_verified_payment_shows() {
         let raw = payee().to_raw_address_bytes();
         let net = DEVNET.network_type();
-        let with_transparent =
-            unified::Address::try_from_items(vec![unified::Receiver::Orchard(raw), unified::Receiver::P2pkh([7; 20])])
-                .unwrap()
-                .encode(&net);
+        let with_transparent = unified::Address::try_from_items(
+            Revision::R0,
+            vec![Uitem::Data(unified::Receiver::Orchard(raw)), Uitem::Data(unified::Receiver::P2pkh([7; 20]))],
+        )
+        .unwrap()
+        .encode(&net);
         let forms = address_forms(DEVNET, &format!("  {with_transparent} ")).unwrap();
         assert_eq!(forms, vec![with_transparent, ua(payee())]);
         assert_eq!(address_forms(DEVNET, &ua(payee())).unwrap(), vec![ua(payee())], "already in that form");
@@ -839,9 +904,7 @@ mod tests {
         let transparent = transparent::address::TransparentAddress::PublicKeyHash([7; 20]).to_zcash_address(net).encode();
         assert_eq!(address_forms(DEVNET, &transparent).unwrap(), vec![transparent]);
 
-        let mainnet = unified::Address::try_from_items(vec![unified::Receiver::Orchard(raw)])
-            .unwrap()
-            .encode(&zcash_protocol::consensus::NetworkType::Main);
+        let mainnet = orchard_ua(raw, NetworkType::Main).unwrap();
         assert!(address_forms(DEVNET, &mainnet).is_err(), "an address on another network");
         assert!(address_forms(DEVNET, "not an address").is_err());
     }

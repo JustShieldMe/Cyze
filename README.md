@@ -16,8 +16,9 @@ top of that, groups get Safe-style tools to run a treasury together.
 > your key shares and recovery code, and start on testnet. **No warranty is
 > provided.**
 >
-> **Mainnet activates NU7 at block 3,543,405 (around November 5, 2026).** Cyze
-> 0.3 supports it; earlier versions can't send on mainnet after that.
+> **Mainnet activates [NU8](https://github.com/zakura-core/zakura/releases/tag/v1.10.0) at block 3,685,000.**
+> Coordinators and signers need a build with NU8 support even for ordinary
+> sends. Cyze 0.3.0-rc.3 still targets NU7 at that height.
 
 ## Features
 

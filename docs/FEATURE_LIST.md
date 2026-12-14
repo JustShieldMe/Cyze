@@ -114,7 +114,7 @@ whether to sign (see [Group rules](SECURITY_MODEL.md#approving-payments)).
 - **Networks:** mainnet, testnet, and a local
   [thus-spoke-zakura](https://github.com/zcashlabs/thus-spoke-zakura) regtest
   devnet for development (0.3 runs NU6.3, 0.4 runs NU7), found with one click.
-  Cyze supports NU6.3 (Ironwood) and NU7.
+  Cyze supports NU6.3 (Ironwood), NU7 and NU8 on mainnet and testnet.
 - **Advanced options**, off by default: test networks and the devnet, a
   diagnostics log, Ed25519 groups and raw-message signing.
 - **Ciphersuites:** RedPallas (re-randomized FROST for Zcash shielded spends;
