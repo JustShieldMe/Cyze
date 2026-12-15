@@ -57,7 +57,7 @@ ff = { version = "0.14", optional = true }
 
 # Wallet/light-client stack (feature `wallet`). Heavy: pulls the zcash
 # light-client backend, lightwalletd gRPC, PCZT builder, and sqlite.
-zcash_client_backend = { package = "zakura-client-backend", version = "=0.2.0-rc.2", optional = true, default-features = false, features = [
+zcash_client_backend = { package = "zakura-client-backend", version = "=0.2.0-rc.3", optional = true, default-features = false, features = [
     "orchard",
     "sync",
     "lightwalletd-tonic",
@@ -67,8 +67,8 @@ zcash_client_backend = { package = "zakura-client-backend", version = "=0.2.0-rc
     # Optional Tor for wallet traffic (arti); see wallet::set_tor.
     "tor",
 ] }
-zcash_client_sqlite = { package = "zakura-client-sqlite", version = "=0.2.0-rc.2", optional = true, features = ["orchard", "transparent-inputs", "unstable", "serde"] }
-pczt = { package = "zakura-pczt", version = "=0.2.0-rc.2", optional = true, features = ["signer"] }
+zcash_client_sqlite = { package = "zakura-client-sqlite", version = "=0.2.0-rc.3", optional = true, features = ["orchard", "transparent-inputs", "unstable", "serde"] }
+pczt = { package = "zakura-pczt", version = "=0.2.0-rc.3", optional = true, features = ["signer"] }
 zcash_keys = { package = "zakura-keys", version = "=7.0.0", optional = true, features = ["orchard"] }
 # `local-consensus` exposes `LocalNetwork`, the regtest parameters used for a
 # local devnet (see `WalletNetwork::Regtest`).
