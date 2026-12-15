@@ -83,8 +83,11 @@ It covers the whole lifecycle:
   approval within a limit);
 - accounting export, read-only access, and repairing a member's lost share.
 
-It supports NU6.3 (Ironwood) and NU7, which mainnet activates at block
-3,543,405 (around November 5, 2026).
+NU8 activates at block 3,685,000 on mainnet and 4,726,000 on testnet.
+Upgrade the coordinator and each signer before sending across this upgrade.
+Cyze still builds ordinary version 6 transactions. If a payment that targets
+NU7 remains unconfirmed when NU8 activates, check its status before creating
+a new payment.
 
 ---
 

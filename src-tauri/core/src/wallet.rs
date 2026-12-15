@@ -114,6 +114,7 @@ impl RegtestUpgrade {
             nu6_2: upto(RegtestUpgrade::Nu6_2),
             nu6_3: upto(RegtestUpgrade::Nu6_3),
             nu7: upto(RegtestUpgrade::Nu7),
+            nu8: None,
         }
     }
 }
@@ -1334,7 +1335,7 @@ impl BlockSource for MemBlockSource {
         mut with_block: F,
     ) -> Result<(), ChainError<WalletErrT, Self::Error>>
     where
-        F: FnMut(CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
+        F: FnMut(&CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
     {
         let start = from_height.map(u32::from);
         let mut remaining = limit.unwrap_or(usize::MAX);
@@ -1350,7 +1351,7 @@ impl BlockSource for MemBlockSource {
                     continue;
                 }
             }
-            with_block(cb.clone())?;
+            with_block(cb)?;
             remaining -= 1;
         }
         Ok(())
@@ -3386,6 +3387,18 @@ mod tests {
         assert_eq!(nu6.activation_height(NetworkUpgrade::Nu6_1), None);
         assert_eq!(nu6.activation_height(NetworkUpgrade::Nu6_3), None);
         assert_eq!(RegtestUpgrade::Nu6_3.local_network().activation_height(NetworkUpgrade::Nu7), None);
+    }
+
+    #[test]
+    fn public_networks_switch_branches_at_nu8() {
+        for (network, activation) in [
+            (WalletNetwork::Main, 3_685_000),
+            (WalletNetwork::Test, 4_726_000),
+        ] {
+            assert_eq!(branch_id_for_height(network, activation - 1), "77190ad9");
+            assert_eq!(branch_id_for_height(network, activation), "42e13092");
+            assert_eq!(branch_id_for_height(network, activation + 1), "42e13092");
+        }
     }
 
     /// NU7 changes the branch id but not the Orchard circuit; picking the
